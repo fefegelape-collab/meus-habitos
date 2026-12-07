@@ -1075,6 +1075,15 @@ const EXT={musc:{n:'Musculação',m:[3.5,5,6]},personal:{n:'Personal',m:[3.5,5,6
 const INT=['leve','moderada','intensa'];
 const PMEALS=[['h-cafe','Café da manhã'],['h-almoco','Almoço'],['h-lanche','Lanche'],['h-jantar','Jantar'],['extra','Extras e beliscos']];
 const TACA=125;
+/* álcool: [chave, nome, medida, doses, kcal] — 1 dose ≈ 14 g de álcool */
+const ALC=[['vinho','Vinho','taça 150 ml',1,TACA],['lata','Cerveja lata ou long neck','350 ml',1,150],['c600','Cerveja 600 ml','garrafa',1.7,260],['drink','Drink ou destilado','dose',1,150]];
+const ALC_DOSES=3,ALC_DIAS=1;
+function alcN(x,k){return k==='vinho'?(x.vinho||0):((x.alc&&x.alc[k])||0)}
+function alcDoses(x){x=x||{};return ALC.reduce((s,a)=>s+alcN(x,a[0])*a[3],0)}
+function alcKcal(x){x=x||{};return ALC.reduce((s,a)=>s+alcN(x,a[0])*a[4],0)}
+function alcWeek(ws){let doses=0,dias=0;for(let i=0;i<7;i++){const d=addD(ws,i);if(d>today())break;const v=alcDoses(P.days[d]);doses+=v;if(v>0)dias++}return{doses,dias}}
+const fdose=v=>(Math.round(v*10)/10).toLocaleString('pt-BR');
+function cinturaUlt(antes){const ks=Object.keys(P.med).filter(k=>P.med[k].cintura&&(!antes||k<antes)).sort();return ks.length?ks[ks.length-1]:null}
 const LSPJ='meus-habitos.projeto';
 function normP(p){p=p&&typeof p==='object'?p:{};
   p.perfil={altura:158,idade:28,fator:1.35,peso:58,...(p.perfil||{})};
@@ -1101,7 +1110,7 @@ function bmr(d){const pr=P.perfil;return 10*pesoEm(d)+6.25*pr.altura-5*pr.idade-
 function exKcal(e,d){if(e.kcal!=null&&e.kcal!=='')return num(e.kcal);const t=EXT[e.t]||EXT.outro;const met=t.m[e.int==null?1:e.int];return Math.max(0,(met-1)*pesoEm(d)*(num(e.min)/60))}
 function dayCalc(d){const x=P.days[d]||{};let comido=0,prot=0,itens=0;
   PMEALS.forEach(([m])=>((x.f&&x.f[m])||[]).forEach(it=>{comido+=it.kcal;prot+=it.p;itens++}));
-  const vinho=(x.vinho||0)*TACA;comido+=vinho;
+  const vinho=alcKcal(x);comido+=vinho;
   const base=bmr(d)*P.perfil.fator;const treino=(x.ex||[]).reduce((s,e)=>s+exKcal(e,d),0);
   return {comido,prot,vinho,base,treino,gasto:base+treino,deficit:base+treino-comido,itens,temReg:itens>0}}
 function mealKcal(d,m){const x=P.days[d];return ((x&&x.f&&x.f[m])||[]).reduce((s,it)=>s+it.kcal,0)}
@@ -1124,7 +1133,7 @@ setLog=function(date,hid,val){try{pSync(date,hid,val)}catch(e){}return _setLogOr
 /* ---------- Dieta: bloco de registro por refeição ---------- */
 function pDietSummary(d){const c=dayCalc(d);
   return `<div class="card pbal"><div class="pbrow">${pStat('Consumido',fk(c.comido),'')}${pStat('Gasto',fk(c.gasto),'')}${pStat(c.deficit>=0?'Déficit':'Superávit',fk(Math.abs(c.deficit)),pDefCls(c,d))}</div>
-    <p class="note">Proteína: <b>${r0(c.prot)} g</b> de 95–115 g${c.vinho?` · vinho: ${fk(c.vinho)}`:''}${!c.temReg?' · toque numa opção do plano ou em "+ alimento" para registrar':''}</p></div>`}
+    <p class="note">Proteína: <b>${r0(c.prot)} g</b> de 95–115 g${c.vinho?` · álcool: ${fk(c.vinho)}`:''}${!c.temReg?' · toque numa opção do plano ou em "+ alimento" para registrar':''}</p></div>`}
 function pStat(l,v,cls){return `<div class="pst ${cls}"><span>${l}</span><b>${v}</b></div>`}
 function pPend(d){const x=P.days[d]||{};return PLAN.filter(p=>!((x.f&&x.f[p.id])||[]).length).length}
 function pDefCls(c,d){if(!c.temReg)return '';if(d===today()&&pPend(d)>0)return '';if(c.deficit<0)return 'bad';if(c.deficit>P.meta.defMax+250)return 'warn';return 'good'}
@@ -1148,7 +1157,7 @@ function viewProjeto(){S.psub=S.psub||'hoje';
   const body=S.psub==='semana'?pSemana():S.psub==='corpo'?pCorpo():S.psub==='ajustes'?pAjustes():pHoje();
   return `<div class="wrap" style="padding:0"><div class="mseg">${subs.map(([k,l])=>`<button data-psub="${k}" aria-pressed="${S.psub===k}">${l}</button>`).join('')}</div>${body}</div>`}
 function pHoje(){const d=S.day,t=today();const x=P.days[d]||{};const c=dayCalc(d);
-  const ws=weekStart(d);const vin=wkSum(ws,dd=>(P.days[dd]&&P.days[dd].vinho)||0);
+  const ws=weekStart(d);const aw=alcWeek(ws);const lc=cinturaUlt();const pedeCint=d===t&&(pd(d).getDay()===1||!lc||(pd(t)-pd(lc))/864e5>=7);
   const pend=pPend(d);const msg=!c.temReg?'Registre as refeições na aba Dieta para ver o déficit real.':d===t&&pend>0?`Dia em andamento: ${pend===1?'falta 1 refeição':'faltam '+pend+' refeições'}. O saldo fecha à noite.`:c.deficit<0?'Hoje passou do gasto. Tudo bem: o que conta é a semana.':c.deficit<P.meta.defMin?'Déficit pequeno, mas no caminho.':c.deficit<=P.meta.defMax+250?'Déficit na medida certa.':'Déficit grande demais. Coma mais proteína para proteger o músculo.';
   const habit=(lbl,meta,ctl,ok)=>`<div class="blk ${ok?'done':''}" style="grid-template-columns:1fr auto"><div class="hinfo"><span class="hname" style="text-decoration:none">${lbl}</span><span class="tm">${meta}</span></div>${ctl}</div>`;
   return `<div class="daynav"><button class="iconbtn" data-nav="-1" aria-label="Dia anterior">${ARW(-1)}</button><h1>${niceDay(d)}</h1>
@@ -1157,21 +1166,30 @@ function pHoje(){const d=S.day,t=today();const x=P.days[d]||{};const c=dayCalc(d
       <p class="note" style="font-size:13.5px">${msg} Meta: ${P.meta.defMin}–${P.meta.defMax} kcal por dia.</p>
       <div class="pbtns"><button class="ghost" data-tab="dieta">Registrar comida</button><button class="ghost" data-tab="treino">Registrar treino</button></div></div>
     <section class="group"><div class="ghead"><span class="eyebrow">Hábitos do projeto</span></div><div class="list">
-      ${habit('Vinho',`${vin} de 4 taças na semana · ${fk((x.vinho||0)*TACA)} hoje`,`<div class="stepper"><button data-pvin="-1" aria-label="Menos uma taça">−</button><span class="val">${x.vinho||0}</span><button data-pvin="1" aria-label="Mais uma taça">+</button></div>`,vin<=4)}
+      ${pedeCint?habit('Cintura','toda segunda, em jejum, na altura do umbigo',`<input class="pnum" type="number" inputmode="decimal" step="0.5" data-pmed="cintura" value="${(P.med[t]||{}).cintura||''}" placeholder="cm" aria-label="Cintura em cm">`,!!(P.med[t]||{}).cintura):''}
       ${habit('Passos','meta 8.000',`<input class="pnum" type="number" inputmode="numeric" data-pfield="passos" value="${x.passos||''}" placeholder="0" aria-label="Passos">`,num(x.passos)>=8000)}
       ${habit('Sono','meta 7 h',`<input class="pnum" type="number" inputmode="decimal" step="0.5" data-pfield="sono" value="${x.sono||''}" placeholder="h" aria-label="Horas de sono">`,num(x.sono)>=7)}
       ${habit('Proteína','meta 95–115 g · soma da Dieta',`<b class="pval">${r0(c.prot)} g</b>`,c.prot>=95)}
       ${habit('Treinos','personal, fullbody ou cardio',`<b class="pval">${trCount(d)}</b>`,trCount(d)>0)}
       ${habit('Peso','em jejum, 2 a 3× por semana',`<input class="pnum" type="number" inputmode="decimal" step="0.1" data-ppeso="${d}" value="${P.peso[d]||''}" placeholder="kg" aria-label="Peso de hoje">`,!!P.peso[d])}
     </div></section>
+    ${alcCard(d,aw)}
     ${pMetaCard()}`}
+function alcCard(d,aw){const x=P.days[d]||{};const ok=aw.doses<=ALC_DOSES&&aw.dias<=ALC_DIAS;const hoje=alcDoses(x);
+  const msg=aw.doses===0?'Nenhuma dose nesta semana.':ok?'Dentro da meta da semana.':aw.dias>ALC_DIAS?`Álcool em ${aw.dias} dias nesta semana. A meta é concentrar em 1.`:'Passou de 3 doses nesta semana.';
+  return `<section class="group"><div class="ghead"><span class="eyebrow">Álcool</span></div>
+    <div class="card" style="gap:10px"><div class="goalrow"><div><div class="big" style="color:${ok?'var(--diet)':'var(--danger)'}">${fdose(aw.doses)} <small>de ${ALC_DOSES} doses · ${aw.dias} de ${ALC_DIAS} dia</small></div></div></div>
+      <div class="gbar" style="--c:${ok?'var(--diet)':'var(--danger)'}"><i style="width:${Math.min(100,aw.doses/ALC_DOSES*100)}%"></i></div>
+      <p class="note" style="margin:0">${msg} Meta: 1 dia por semana, até 3 doses.${hoje?` Hoje: ${fdose(hoje)} ${hoje===1?'dose':'doses'}, ${fk(alcKcal(x))}.`:''}</p></div>
+    <div class="list">${ALC.map(([k,n,med,ds])=>`<div class="blk" style="grid-template-columns:1fr auto"><div class="hinfo"><span class="hname" style="text-decoration:none">${n}</span><span class="tm">${med}${ds!==1?` · ${fdose(ds)} doses cada`:''}</span></div>
+      <div class="stepper"><button data-palc="${k}" data-by="-1" aria-label="Menos ${n}">−</button><span class="val">${alcN(x,k)}</span><button data-palc="${k}" data-by="1" aria-label="Mais ${n}">+</button></div></div>`).join('')}</div></section>`}
 function wkSum(ws,f){let s=0;for(let i=0;i<7;i++)s+=num(f(addD(ws,i)));return s}
 function pSemana(){S.pws=S.pws||weekStart(today());const ws=S.pws,t=today();
   let tc=0,tg=0,def=0,dReg=0,musc=0,cardioMin=0,trein=0,vin=0,passos=[],sono=[];let rows='';
   for(let i=0;i<7;i++){const d=addD(ws,i);const x=P.days[d]||{};const c=dayCalc(d);const fut=d>t;
     if(!fut){trein+=trCount(d);if(c.temReg){def+=c.deficit;dReg++;tc+=c.comido;tg+=c.gasto}
       (x.ex||[]).forEach(e=>{if(e.t==='musc'||e.t==='personal')musc++;if(['bike','eliptico','corrida'].includes(e.t))cardioMin+=num(e.min)});
-      vin+=x.vinho||0;if(x.passos)passos.push(num(x.passos));if(x.sono)sono.push(num(x.sono))}
+      if(x.passos)passos.push(num(x.passos));if(x.sono)sono.push(num(x.sono))}
     rows+=`<button class="pday ${d===t?'today':''}" data-pgo="${d}" ${fut?'disabled':''}><span>${['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][pd(d).getDay()]} ${pd(d).getDate()}</span><span>${c.temReg?fmt(r0(c.comido)):'—'}</span><span>${fut?'—':fmt(r0(c.gasto))}</span><span class="${c.temReg?(c.deficit<0?'bad':'good'):''}">${c.temReg?(c.deficit>=0?'−':'+')+fmt(Math.abs(r0(c.deficit))):'—'}</span></button>`}
   const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
   const kg=def/7700;
@@ -1180,7 +1198,7 @@ function pSemana(){S.pws=S.pws||weekStart(today());const ws=S.pws,t=today();
     <div class="big" style="color:var(--diet)">${def>=0?'−':'+'}${fmt(Math.abs(r0(def)))} <small>kcal na semana</small></div>
     <p class="note">≈ ${r1(Math.abs(kg)).toLocaleString('pt-BR')} kg de gordura ${def>=0?'a menos':'a mais'} · ${dReg} ${dReg===1?'dia registrado':'dias registrados'}. Meta da semana: 2.100 a 3.500 kcal.</p>
     <div class="stats3 p6">${st('treinos',trein,trein>=5,'meta 5')}${st('musculação',musc,musc>=3,'meta 3')}${st('min de cardio',r0(cardioMin),cardioMin>=120,'120–150')}
-      ${st('taças de vinho',vin,vin<=4,'até 4')}${st('passos/dia',passos.length?fmt(r0(avg(passos))):'—',avg(passos)>=8000,'8.000')}${st('h de sono',sono.length?r1(avg(sono)).toLocaleString('pt-BR'):'—',avg(sono)>=7,'7 h')}</div></div>
+      ${(()=>{const aw=alcWeek(ws);return st('doses de álcool',fdose(aw.doses),aw.doses<=ALC_DOSES&&aw.dias<=ALC_DIAS,`até 3 · ${aw.dias} ${aw.dias===1?'dia':'dias'}`)})()}${st('passos/dia',passos.length?fmt(r0(avg(passos))):'—',avg(passos)>=8000,'8.000')}${st('h de sono',sono.length?r1(avg(sono)).toLocaleString('pt-BR'):'—',avg(sono)>=7,'7 h')}</div></div>
     <div class="card"><div class="mhead"><h2 style="font-size:19px">Calorias da semana</h2></div>
       <div class="pbrow">${pStat('Consumido',fmt(r0(tc)),'')}${pStat('Gasto',fmt(r0(tg)),'')}${pStat('Média/dia',dReg?fmt(r0(tc/dReg)):'—','')}</div>
       ${calWeekChart(ws)}<p class="note">Totais dos dias com refeições registradas.</p></div>
@@ -1205,7 +1223,7 @@ function pChart(){const m=P.meta;const ks=Object.keys(P.peso).sort();const W=320
   const lbl=(d,a)=>`<text x="${X(d)}" y="${H-6}" text-anchor="${a}" font-size="10" fill="var(--muted)">${pd(d).getDate()}/${pd(d).getMonth()+1}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfico do peso: pontos são pesagens, linha é a média de 7 dias, tracejado é o caminho até a meta">${g}${tgt}${pts}${path?`<path d="${path}" fill="none" stroke="var(--diet)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`:''}${lbl(addD(m.inicio,0),'start')}${lbl(m.data,'end')}</svg>`}
 function pCorpo(){const t=today();const mk=Object.keys(P.med).sort();const first=mk.length?P.med[mk[0]]:null;const last=mk.length?mk[mk.length-1]:null;
-  const prox=last?Math.max(0,14-Math.round((pd(t)-pd(last))/864e5)):0;const cur=P.med[t]||{};
+  const lc=cinturaUlt();const prox=lc?Math.max(0,7-Math.round((pd(t)-pd(lc))/864e5)):0;const lcPrev=lc?cinturaUlt(lc):null;const dC=lc&&lcPrev?r1(num(P.med[lc].cintura)-num(P.med[lcPrev].cintura)):null;const cur=P.med[t]||{};
   const diff=(a,b)=>{if(a==null||b==null||a===''||b==='')return '';const d=r1(num(a)-num(b));return d===0?'':` <small class="${d<0?'good':'bad'}">${d>0?'+':''}${d.toLocaleString('pt-BR')}</small>`};
   const medRows=mk.slice().reverse().map(k=>{const v=P.med[k];return `<div class="pday"><span>${pd(k).getDate()}/${pd(k).getMonth()+1}</span><span>${v.cintura||'—'}${k!==mk[0]?diff(v.cintura,first.cintura):''}</span><span>${v.quadril||'—'}${k!==mk[0]?diff(v.quadril,first.quadril):''}</span><span>${v.coxa||'—'}${k!==mk[0]?diff(v.coxa,first.coxa):''}</span></div>`}).join('');
   const pesos=Object.keys(P.peso).sort().reverse().slice(0,6).map(k=>`<div class="pit"><span class="pitn" style="cursor:default"><span>${niceDay(k)}</span></span><span class="pk">${r1(P.peso[k]).toLocaleString('pt-BR')} kg</span><button class="px" data-ppdel="${k}" aria-label="Apagar pesagem">×</button></div>`).join('');
@@ -1216,7 +1234,7 @@ function pCorpo(){const t=today();const mk=Object.keys(P.med).sort();const first
       <div class="inline" style="align-items:flex-end"><div class="field"><label for="pp-in">Peso de hoje (kg)</label><input id="pp-in" type="number" inputmode="decimal" step="0.1" data-ppeso="${t}" value="${P.peso[t]||''}" placeholder="ex.: 57,6"></div></div>
       ${pesos?`<div class="list">${pesos}</div>`:''}</div>
     <div class="card"><div class="mhead"><h2 style="font-size:19px">Medidas</h2><span class="badge ${prox===0?'late':'ok'}">${prox===0?'medir hoje':'em '+prox+' dias'}</span></div>
-      <p class="note">A cada 2 semanas, em cm: cintura na altura do umbigo, quadril na parte mais larga, coxa no meio.</p>
+      <p class="note">Cintura toda segunda, em jejum, na altura do umbigo. Quadril (parte mais larga) e coxa (meio) a cada 2 semanas. Tudo em cm.${dC!=null?` <b>Cintura: ${dC>0?'+':''}${dC.toLocaleString('pt-BR')} cm desde a medida anterior.</b>`:''}</p>
       <div class="inline">${[['cintura','Cintura'],['quadril','Quadril'],['coxa','Coxa']].map(([k,l])=>`<div class="field" style="min-width:80px"><label for="pm-${k}">${l}</label><input id="pm-${k}" type="number" inputmode="decimal" step="0.5" data-pmed="${k}" value="${cur[k]||''}" placeholder="cm"></div>`).join('')}</div>
       ${medRows?`<div class="list"><div class="pday head"><span>Data</span><span>Cintura</span><span>Quadril</span><span>Coxa</span></div>${medRows}</div><p class="note">O número pequeno é a diferença desde a primeira medida.</p>`:''}</div>
     <div class="card"><div class="mhead"><h2 style="font-size:19px">Foto do mês</h2></div>
@@ -1274,6 +1292,7 @@ function pClick(ds_){
   if(ds_.psub){S.psub=ds_.psub;render();window.scrollTo(0,0);return true}
   if(ds_.pweek){S.pws=addD(S.pws||weekStart(today()),7*ds_.pweek);if(S.pws>today())S.pws=weekStart(today());render();return true}
   if(ds_.pgo){S.day=ds_.pgo;S.psub='hoje';render();window.scrollTo(0,0);return true}
+  if(ds_.palc){const x=pday(S.day);const k=ds_.palc;const v=Math.max(0,alcN(x,k)+(+ds_.by));if(k==='vinho')x.vinho=v;else{x.alc={...(x.alc||{}),[k]:v};if(!v)delete x.alc[k]}saveP();render();return true}
   if(ds_.pvin){const x=pday(S.day);x.vinho=Math.max(0,(x.vinho||0)+(+ds_.pvin));saveP();render();return true}
   if(ds_.pfoto){P.fotos[ds_.pfoto]=!P.fotos[ds_.pfoto];saveP();render();if(P.fotos[ds_.pfoto])toast('Foto do mês marcada');return true}
   if(ds_.ppdel){delete P.peso[ds_.ppdel];saveP();render();return true}
